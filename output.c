@@ -96,6 +96,33 @@ output_layout_remove(struct cg_output *output)
 }
 
 static void
+output_state_set_enabled_with_mode(struct wlr_output *wlr_output, struct wlr_output_state *state)
+{
+	wlr_output_state_set_enabled(state, true);
+	if (wl_list_empty(&wlr_output->modes)) {
+		return;
+	}
+
+	struct wlr_output_mode *preferred_mode = wlr_output_preferred_mode(wlr_output);
+	if (preferred_mode) {
+		wlr_output_state_set_mode(state, preferred_mode);
+	}
+	if (!wlr_output_test_state(wlr_output, state)) {
+		struct wlr_output_mode *mode;
+		wl_list_for_each (mode, &wlr_output->modes, link) {
+			if (mode == preferred_mode) {
+				continue;
+			}
+
+			wlr_output_state_set_mode(state, mode);
+			if (wlr_output_test_state(wlr_output, state)) {
+				break;
+			}
+		}
+	}
+}
+
+static void
 output_enable(struct cg_output *output)
 {
 	struct wlr_output *wlr_output = output->wlr_output;
@@ -108,7 +135,8 @@ output_enable(struct cg_output *output)
 	struct wlr_output_state state = {0};
 	wlr_output_state_set_enabled(&state, true);
 
-	if (wlr_output_commit_state(wlr_output, &state)) {
+	output->enable_failed = !wlr_output_commit_state(wlr_output, &state);
+	if (!output->enable_failed) {
 		output_layout_add_auto(output);
 	}
 
@@ -119,6 +147,7 @@ static void
 output_disable(struct cg_output *output)
 {
 	struct wlr_output *wlr_output = output->wlr_output;
+	output->enable_failed = false;
 	if (!wlr_output->enabled) {
 		wlr_log(WLR_DEBUG, "Not disabling already disabled output %s", wlr_output->name);
 		return;
@@ -279,26 +308,7 @@ handle_new_output(struct wl_listener *listener, void *data)
 	}
 
 	struct wlr_output_state state = {0};
-	wlr_output_state_set_enabled(&state, true);
-	if (!wl_list_empty(&wlr_output->modes)) {
-		struct wlr_output_mode *preferred_mode = wlr_output_preferred_mode(wlr_output);
-		if (preferred_mode) {
-			wlr_output_state_set_mode(&state, preferred_mode);
-		}
-		if (!wlr_output_test_state(wlr_output, &state)) {
-			struct wlr_output_mode *mode;
-			wl_list_for_each (mode, &wlr_output->modes, link) {
-				if (mode == preferred_mode) {
-					continue;
-				}
-
-				wlr_output_state_set_mode(&state, mode);
-				if (wlr_output_test_state(wlr_output, &state)) {
-					break;
-				}
-			}
-		}
-	}
+	output_state_set_enabled_with_mode(wlr_output, &state);
 
 	if (server->output_mode == CAGE_MULTI_OUTPUT_MODE_LAST && wl_list_length(&server->outputs) > 1) {
 		struct cg_output *next = wl_container_of(output->link.next, next, link);
@@ -306,11 +316,30 @@ handle_new_output(struct wl_listener *listener, void *data)
 	}
 
 	wlr_log(WLR_DEBUG, "Enabling new output %s", wlr_output->name);
-	if (wlr_output_commit_state(wlr_output, &state)) {
+	output->enable_failed = !wlr_output_commit_state(wlr_output, &state);
+	if (!output->enable_failed) {
 		output_layout_add_auto(output);
 	}
 
 	view_position_all(output->server);
+	update_output_manager_config(output->server);
+}
+
+void
+output_retry_enable(struct cg_output *output)
+{
+	if (!output->enable_failed) {
+		return;
+	}
+
+	wlr_log(WLR_DEBUG, "Retrying to enable output %s", output->wlr_output->name);
+	struct wlr_output_state state = {0};
+	output_state_set_enabled_with_mode(output->wlr_output, &state);
+	output->enable_failed = !wlr_output_commit_state(output->wlr_output, &state);
+	if (!output->enable_failed) {
+		output_layout_add_auto(output);
+	}
+
 	update_output_manager_config(output->server);
 }
 
@@ -378,6 +407,7 @@ output_config_apply(struct cg_server *server, struct wlr_output_configuration_v1
 	struct wlr_output_configuration_head_v1 *head;
 	wl_list_for_each (head, &config->heads, link) {
 		struct cg_output *output = head->state.output->data;
+		output->enable_failed = false;
 
 		if (head->state.enabled) {
 			output_layout_add(output, head->state.x, head->state.y);

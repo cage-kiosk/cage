@@ -28,6 +28,9 @@ struct cg_server {
 	struct wlr_backend *backend;
 	struct wlr_renderer *renderer;
 	struct wlr_allocator *allocator;
+	struct wl_listener renderer_lost;
+	struct wl_event_source *recreate_renderer_idle;
+	struct wlr_compositor *compositor;
 	struct wlr_session *session;
 	struct wl_listener display_destroy;
 
