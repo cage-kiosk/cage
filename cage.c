@@ -257,6 +257,70 @@ handle_signal(int signal, void *data)
 }
 
 static void
+recreate_renderer(void *data)
+{
+	struct cg_server *server = data;
+	server->recreate_renderer_idle = NULL;
+
+	wlr_log(WLR_INFO, "Re-creating the renderer after a GPU reset");
+
+	struct wlr_renderer *renderer = wlr_renderer_autocreate(server->backend);
+	if (!renderer) {
+		wlr_log(WLR_ERROR, "Unable to re-create the wlroots renderer");
+		return;
+	}
+
+	struct wlr_allocator *allocator = wlr_allocator_autocreate(server->backend, renderer);
+	if (!allocator) {
+		wlr_log(WLR_ERROR, "Unable to re-create the wlroots allocator");
+		wlr_renderer_destroy(renderer);
+		return;
+	}
+
+	struct wlr_renderer *old_renderer = server->renderer;
+	struct wlr_allocator *old_allocator = server->allocator;
+	server->renderer = renderer;
+	server->allocator = allocator;
+
+	wl_list_remove(&server->renderer_lost.link);
+	wl_signal_add(&server->renderer->events.lost, &server->renderer_lost);
+
+	wlr_compositor_set_renderer(server->compositor, renderer);
+
+	struct cg_output *output;
+	wl_list_for_each (output, &server->outputs, link) {
+		wlr_output_init_render(output->wlr_output, allocator, renderer);
+	}
+
+	wlr_allocator_destroy(old_allocator);
+	wlr_renderer_destroy(old_renderer);
+
+	/* An output that cage failed to enable gets another try. This includes
+	 * one that cage was enabling when the renderer was lost, since its first
+	 * frame could not be rendered. */
+	wl_list_for_each (output, &server->outputs, link) {
+		output_retry_enable(output);
+	}
+}
+
+static void
+handle_renderer_lost(struct wl_listener *listener, void *data)
+{
+	struct cg_server *server = wl_container_of(listener, server, renderer_lost);
+
+	if (server->recreate_renderer_idle) {
+		return;
+	}
+
+	/* wlroots emits this while starting or submitting a render pass, and
+	 * the code that asked for the pass still uses the renderer, the
+	 * allocator and the output swapchains, so replace them once it has
+	 * returned. */
+	struct wl_event_loop *event_loop = wl_display_get_event_loop(server->wl_display);
+	server->recreate_renderer_idle = wl_event_loop_add_idle(event_loop, recreate_renderer, server);
+}
+
+static void
 usage(FILE *file, const char *cage)
 {
 	fprintf(file,
@@ -373,6 +437,8 @@ main(int argc, char *argv[])
 		ret = 1;
 		goto end;
 	}
+	server.renderer_lost.notify = handle_renderer_lost;
+	wl_signal_add(&server.renderer->events.lost, &server.renderer_lost);
 
 	server.allocator = wlr_allocator_autocreate(server.backend, server.renderer);
 	if (!server.allocator) {
@@ -430,8 +496,8 @@ main(int argc, char *argv[])
 
 	server.scene_output_layout = wlr_scene_attach_output_layout(server.scene, server.output_layout);
 
-	struct wlr_compositor *compositor = wlr_compositor_create(server.wl_display, 6, server.renderer);
-	if (!compositor) {
+	server.compositor = wlr_compositor_create(server.wl_display, 6, server.renderer);
+	if (!server.compositor) {
 		wlr_log(WLR_ERROR, "Unable to create the wlroots compositor");
 		ret = 1;
 		goto end;
@@ -636,7 +702,7 @@ main(int argc, char *argv[])
 #if CAGE_HAS_XWAYLAND
 	struct wlr_xwayland *xwayland = NULL;
 	if (server.enable_xwayland) {
-		xwayland = wlr_xwayland_create(server.wl_display, compositor, true);
+		xwayland = wlr_xwayland_create(server.wl_display, server.compositor, true);
 		if (!xwayland) {
 			wlr_log(WLR_ERROR, "Cannot create XWayland server");
 		} else {
@@ -730,6 +796,9 @@ end:
 
 	wl_event_source_remove(sigint_source);
 	wl_event_source_remove(sigterm_source);
+	if (server.recreate_renderer_idle) {
+		wl_event_source_remove(server.recreate_renderer_idle);
+	}
 	if (sigchld_source) {
 		wl_event_source_remove(sigchld_source);
 	}
@@ -742,6 +811,9 @@ end:
 		wlr_scene_node_destroy(&server.scene->tree.node);
 	}
 	wlr_allocator_destroy(server.allocator);
+	if (server.renderer) {
+		wl_list_remove(&server.renderer_lost.link);
+	}
 	wlr_renderer_destroy(server.renderer);
 	return ret;
 }
