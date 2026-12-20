@@ -186,6 +186,10 @@ switcher_handle_key(struct cg_seat *seat, xkb_keysym_t sym, uint32_t modifiers, 
 	char *title = view_get_title(view);
 	wlr_log(WLR_DEBUG, "switching to \"%s\"", title ? title : "<untitled>");
 	free(title);
+	/* Focus alone is not a switch: without the raise the new view keeps the
+	 * keyboard while the old one stays on screen, which reads as "nothing
+	 * happened" and then eats the user's typing. */
+	view_raise_to_top(view);
 	seat_set_focus(seat, view);
 	return true;
 }

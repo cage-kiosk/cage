@@ -49,6 +49,19 @@ view_is_transient_for(struct cg_view *child, struct cg_view *parent)
 }
 
 void
+view_raise_to_top(struct cg_view *view)
+{
+	/* A kiosk has one maximised view per window, so "the focused window" and
+	 * "the window you can see" are the same thing -- but only if the caller
+	 * raises it.  seat_set_focus reorders server->views, which is not the
+	 * scene order, and skips even that for a primary view, so a focus change
+	 * on its own leaves the newly focused view behind whatever is drawn. */
+	if (view->scene_tree != NULL) {
+		wlr_scene_node_raise_to_top(&view->scene_tree->node);
+	}
+}
+
+void
 view_activate(struct cg_view *view, bool activate)
 {
 	view->impl->activate(view, activate);
@@ -134,7 +147,7 @@ handle_surface_request_activate(struct wl_listener *listener, void *data)
 {
 	struct cg_view *view = wl_container_of(listener, view, request_activate);
 
-	wlr_scene_node_raise_to_top(&view->scene_tree->node);
+	view_raise_to_top(view);
 	seat_set_focus(view->server->seat, view);
 }
 
