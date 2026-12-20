@@ -33,6 +33,13 @@ activities outside the scope of the running application are prevented.
 *-s*
 	Allow VT switching
 
+*-S*
+	Allow switching between windows with _Alt+Tab_ (and _Alt+Shift+Tab_ to
+	walk the other way), cycling through the windows in the order they were
+	last focused. Cage shows one maximised window at a time and has no
+	window stack of its own, so this is off by default: a kiosk is usually
+	meant to hold the user on a single application.
+
 *-v*
 	Show the version number and exit.
 

@@ -13,6 +13,8 @@
 #include <wlr/types/wlr_xdg_decoration_v1.h>
 #include <wlr/util/log.h>
 
+#include "switcher.h"
+
 #if CAGE_HAS_XWAYLAND
 #include <wlr/xwayland.h>
 #endif
@@ -72,6 +74,13 @@ struct cg_server {
 
 	bool xdg_decoration;
 	bool allow_vt_switch;
+	bool allow_switcher;
+
+	/* Switcher (opt-in with -S): an Alt+Tab list of the mapped
+	 * toplevels. The overlay is a scene tree above every view; it is only
+	 * drawn (enabled) while a switch is in progress. */
+	struct wlr_scene_tree *switcher_tree;
+	struct cg_switcher sw;
 	bool return_app_code;
 	bool terminated;
 	enum wlr_log_importance log_level;

@@ -20,6 +20,7 @@
 #include "output.h"
 #include "seat.h"
 #include "server.h"
+#include "switcher.h"
 #include "view.h"
 #if CAGE_HAS_XWAYLAND
 #include "xwayland.h"
@@ -186,6 +187,8 @@ void
 view_destroy(struct cg_view *view)
 {
 	struct cg_server *server = view->server;
+
+	switcher_forget(&server->sw, view);
 
 	if (view->wlr_surface != NULL) {
 		view_unmap(view);

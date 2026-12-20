@@ -38,6 +38,7 @@
 #include "output.h"
 #include "seat.h"
 #include "server.h"
+#include "switcher.h"
 #include "view.h"
 #if CAGE_HAS_XWAYLAND
 #include "xwayland.h"
@@ -289,7 +290,18 @@ handle_key_event(struct wlr_keyboard *keyboard, struct cg_seat *seat, void *data
 
 	bool handled = false;
 	uint32_t modifiers = wlr_keyboard_get_modifiers(keyboard);
-	if ((modifiers & WLR_MODIFIER_ALT) && event->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
+	bool pressed = event->state == WL_KEYBOARD_KEY_STATE_PRESSED;
+
+	/* The switcher gets first refusal on Tab, and needs to see both the
+	 * press and the release, so it sits ahead of the keybinding gate
+	 * (which only ever looks at Alt+PRESSED). */
+	for (int i = 0; i < nsyms && !handled; i++) {
+		if (seat->server->allow_switcher) {
+			handled = switcher_handle_key(seat, syms[i], modifiers, pressed);
+		}
+	}
+
+	if (!handled && (modifiers & WLR_MODIFIER_ALT) && pressed) {
 		/* If Alt is held down and this button was pressed, we
 		 * attempt to process it as a compositor
 		 * keybinding. */
@@ -946,6 +958,10 @@ seat_set_focus(struct cg_seat *seat, struct cg_view *view)
 	if (prev_view) {
 		view_activate(prev_view, false);
 	}
+
+	/* Remember the order windows were focused in: it is the only place the
+	 * switcher can learn it. */
+	switcher_note_focus(&server->sw, view);
 
 	/* Move the view to the front, but only if it isn't a
 	   fullscreen view. */
