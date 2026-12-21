@@ -45,6 +45,8 @@
 #endif
 
 static void drag_icon_update_position(struct cg_drag_icon *drag_icon);
+static void process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, double dy, double dx_unaccel,
+				  double dy_unaccel);
 
 /* XDG toplevels may have nested surfaces, such as popup windows for context
  * menus or tooltips. This function tests if any of those are underneath the
@@ -658,6 +660,13 @@ handle_cursor_button(struct wl_listener *listener, void *data)
 	wlr_seat_pointer_notify_button(seat->seat, event->time_msec, event->button, event->state);
 	press_cursor_button(seat, &event->pointer->base, event->time_msec, event->button, event->state, seat->cursor->x,
 			    seat->cursor->y);
+	if (event->state == WL_POINTER_BUTTON_STATE_PRESSED && seat->seat->pointer_state.button_count == 1 &&
+	    seat->seat->pointer_state.focused_surface != NULL) {
+		seat->pointer_grab_ox = seat->cursor->x - seat->seat->pointer_state.sx;
+		seat->pointer_grab_oy = seat->cursor->y - seat->seat->pointer_state.sy;
+	} else if (event->state == WL_POINTER_BUTTON_STATE_RELEASED && seat->seat->pointer_state.button_count == 0) {
+		process_cursor_motion(seat, event->time_msec, 0, 0, 0, 0);
+	}
 	wlr_idle_notifier_v1_notify_activity(seat->server->idle, seat->seat);
 }
 
@@ -670,7 +679,16 @@ process_cursor_motion(struct cg_seat *seat, uint32_t time_msec, double dx, doubl
 	struct wlr_surface *surface = NULL;
 
 	struct cg_view *view = desktop_view_at(seat->server, seat->cursor->x, seat->cursor->y, &surface, &sx, &sy);
-	if (!view) {
+	if (wlr_seat->pointer_state.button_count > 0 && wlr_seat->pointer_state.focused_surface != NULL) {
+		if (surface == wlr_seat->pointer_state.focused_surface) {
+			seat->pointer_grab_ox = seat->cursor->x - sx;
+			seat->pointer_grab_oy = seat->cursor->y - sy;
+		} else {
+			sx = seat->cursor->x - seat->pointer_grab_ox;
+			sy = seat->cursor->y - seat->pointer_grab_oy;
+		}
+		wlr_seat_pointer_notify_motion(wlr_seat, time_msec, sx, sy);
+	} else if (!view) {
 		wlr_seat_pointer_clear_focus(wlr_seat);
 	} else {
 		wlr_seat_pointer_notify_enter(wlr_seat, surface, sx, sy);
