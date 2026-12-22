@@ -30,6 +30,8 @@ struct cg_seat {
 	struct wl_listener cursor_button;
 	struct wl_listener cursor_axis;
 	struct wl_listener cursor_frame;
+	double pointer_grab_ox;
+	double pointer_grab_oy;
 
 	int32_t touch_id;
 	double touch_lx;
