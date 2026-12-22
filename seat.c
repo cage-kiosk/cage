@@ -60,6 +60,23 @@ static void drag_icon_update_position(struct cg_drag_icon *drag_icon);
 static struct cg_view *
 desktop_view_at(struct cg_server *server, double lx, double ly, struct wlr_surface **surface, double *sx, double *sy)
 {
+	struct wlr_box layout_box;
+	wlr_output_layout_get_box(server->output_layout, NULL, &layout_box);
+	if (layout_box.width > 0 && layout_box.height > 0) {
+		double max_x = layout_box.x + layout_box.width - 1;
+		double max_y = layout_box.y + layout_box.height - 1;
+		if (lx < layout_box.x) {
+			lx = layout_box.x;
+		} else if (lx > max_x) {
+			lx = max_x;
+		}
+		if (ly < layout_box.y) {
+			ly = layout_box.y;
+		} else if (ly > max_y) {
+			ly = max_y;
+		}
+	}
+
 	struct wlr_scene_node *node = wlr_scene_node_at(&server->scene->tree.node, lx, ly, sx, sy);
 	if (node == NULL || node->type != WLR_SCENE_NODE_BUFFER) {
 		return NULL;
